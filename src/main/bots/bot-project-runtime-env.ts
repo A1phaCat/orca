@@ -1,4 +1,6 @@
 import type { Bot } from '../../shared/bot-types'
+import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
+import { isNativeLocalLocation } from '../../shared/execution-host/execution-host'
 import {
   resolveProjectRuntimeContext,
   type ProjectRuntimeContextStore,
@@ -73,20 +75,38 @@ export function getBotProjectDisabledSkills(
   )
 }
 
-/** Resolves a bot session's project envVars. Never seals owner secrets into long-lived bot processes. */
+/** Resolves launch env for a bot session without sealing Project secrets into the process. */
 export async function resolveBotSessionEnv(
-  bot: Pick<Bot, 'id' | 'projectId' | 'projectSecretGrants' | 'skillProjects'> | null,
-  store: BotProjectRuntimeEnvStore | undefined
+  bot: Pick<
+    Bot,
+    'id' | 'chatSessionId' | 'projectId' | 'projectSecretGrants' | 'skillProjects'
+  > | null,
+  store: BotProjectRuntimeEnvStore | undefined,
+  record: Pick<AgentSessionRecord, 'sessionId' | 'provider' | 'location'>,
+  resolveCodexHome?: () => string | null
 ): Promise<Record<string, string>> {
-  if (!bot?.projectId) {
-    return {}
+  const env = bot?.projectId
+    ? (await resolveBotProjectRuntimeEnv({ bot, store, isOwnerTurn: false })).env
+    : {}
+  // The owner Home chat can run Codex as a subprocess. Other chats in the bot's
+  // workspace can belong to teammates, connectors or background jobs.
+  if (
+    bot?.chatSessionId !== record.sessionId ||
+    record.provider !== 'claude' ||
+    !isNativeLocalLocation(record.location) ||
+    Object.keys(env).some((key) =>
+      process.platform === 'win32' ? key.toUpperCase() === 'CODEX_HOME' : key === 'CODEX_HOME'
+    )
+  ) {
+    return env
   }
-  const resolved = await resolveBotProjectRuntimeEnv({
-    bot,
-    store,
-    isOwnerTurn: false
-  })
-  return resolved.env
+  try {
+    const codexHome = resolveCodexHome?.()
+    return codexHome ? { ...env, CODEX_HOME: codexHome } : env
+  } catch {
+    // A problem resolving the optional Codex home should not prevent Claude from launching.
+    return env
+  }
 }
 
 /** Resolves a Bot's Project envVars and granted secrets. Fails closed if an owner-turn granted secret is unbound or fails resolution. */

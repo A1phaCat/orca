@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import type { AgentSessionExecutionLocation } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { Project, ProjectHostSetup } from '../../shared/project/project-types'
 import { ProjectSecretResolver } from '../credentials/project-secrets/project-secret-resolver'
 import type {
   ProjectRuntimeContextStore,
   ResolveProjectRuntimeContextArgs
 } from '../runtime/project-context/project-runtime-context-resolver'
-import { resolveBotProjectRuntimeEnv } from './bot-project-runtime-env'
+import { resolveBotProjectRuntimeEnv, resolveBotSessionEnv } from './bot-project-runtime-env'
 
 const sampleProject: Project = {
   id: 'proj_bot',
@@ -67,6 +68,63 @@ function makeSecretResolver(): NonNullable<ResolveProjectRuntimeContextArgs['res
       ]
     })
 }
+
+describe('bot session Codex account routing', () => {
+  const bot = { id: 'bot-1', chatSessionId: 'owner-home' }
+  const location: AgentSessionExecutionLocation = {
+    executionHostId: 'local',
+    workspaceId: 'bot-workspace',
+    workspaceKind: 'folder',
+    wslDistro: null
+  }
+  const record = { sessionId: bot.chatSessionId, provider: 'claude', location }
+  const codexHome = '/managed/codex/home'
+
+  it('adds the managed path to the owner Home without dropping project env', async () => {
+    await expect(resolveBotSessionEnv(bot, undefined, record, () => codexHome)).resolves.toEqual({
+      CODEX_HOME: codexHome
+    })
+    await expect(
+      resolveBotSessionEnv(
+        { ...bot, projectId: sampleProject.id },
+        makeStore(),
+        record,
+        () => codexHome
+      )
+    ).resolves.toEqual({ APP_ENV: 'staging', CODEX_HOME: codexHome })
+    await expect(resolveBotSessionEnv(bot, undefined, record, () => null)).resolves.toEqual({})
+  })
+
+  it('preserves a project-scoped Codex home', async () => {
+    const project = {
+      ...sampleProject,
+      config: { envVars: { CODEX_HOME: '/project/codex/home' } }
+    }
+    const store = { ...makeStore(), getProjects: () => [project] }
+    await expect(
+      resolveBotSessionEnv({ ...bot, projectId: project.id }, store, record, () => codexHome)
+    ).resolves.toEqual({ CODEX_HOME: '/project/codex/home' })
+  })
+
+  it('keeps the project environment when the managed home is unavailable', async () => {
+    await expect(
+      resolveBotSessionEnv({ ...bot, projectId: sampleProject.id }, makeStore(), record, () => {
+        throw new Error('Managed home is unavailable')
+      })
+    ).resolves.toEqual({ APP_ENV: 'staging' })
+  })
+
+  it.each([
+    { ...record, sessionId: 'another-bot-chat' },
+    { ...record, provider: 'codex' },
+    { ...record, location: { ...location, wslDistro: 'Ubuntu' } },
+    { ...record, location: { ...location, executionHostId: 'ssh:server' as const } }
+  ])('keeps the managed account out of $sessionId / $provider / $location', async (session) => {
+    await expect(resolveBotSessionEnv(bot, undefined, session, () => codexHome)).resolves.toEqual(
+      {}
+    )
+  })
+})
 
 describe('resolveBotProjectRuntimeEnv', () => {
   it('leaves standalone bots without projectId untouched', async () => {

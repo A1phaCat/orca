@@ -18,6 +18,7 @@ import {
 import type { BotWorkspacePlace } from '../../shared/bots/bot-spawned-agent-mute'
 import { listeningClients } from './orchestration/federation/client-asks/client-ask-listeners'
 import { OrcaRuntimeWithBots } from './orca-runtime-bots'
+import { normalizeCodexRuntimeSelection } from '../codex-accounts/account-management/runtime-selection'
 
 /** The bot side of the structured chat host and phone attention, layered on the bots it reads. */
 export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots {
@@ -53,6 +54,15 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
         this.botItems.owedCommentAttachmentUploads(stateDirectory, root),
       ...botStructuredSessionWiring({
         store,
+        resolveOwnerCodexHome: () => {
+          if (!normalizeCodexRuntimeSelection(store().getSettings()).host) {
+            return null
+          }
+          const codex = this.accounts.hostAccountSelection('codex')
+          return codex && 'runtimeHomeService' in codex
+            ? codex.runtimeHomeService.resolveHostCodexHomePathForLaunchReadOnly()
+            : null
+        },
         botsAtInstall: this.store?.getBots?.() ?? [],
         bots: this.bots,
         chats: botChatJournal(),

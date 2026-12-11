@@ -82,6 +82,7 @@ export function botStructuredSessionWiring(deps: {
   clientName?: (installationId: string) => string | null
   /** Moves saved values an older Orca left behind out of reach; a launch waits for it. */
   scrubToolSecrets?: (bot: Bot) => Promise<void>
+  resolveOwnerCodexHome?: () => string | null
 }): Required<
   Pick<
     StructuredAgentSessionRuntimeDeps,
@@ -100,8 +101,7 @@ export function botStructuredSessionWiring(deps: {
     | 'isBotHome'
   >
 > {
-  const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
-  const botById = (botId: string): Bot | undefined => lookup.byId(botId)
+  const { byId: botById, byHome } = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
   /** Only a new bot's Chat runs first run; its automations and threads run in the same home without. */
   const inFirstRun = (botId: string, sessionId: string): boolean => {
     const bot = botById(botId)
@@ -185,7 +185,7 @@ export function botStructuredSessionWiring(deps: {
     })
   }
   const botOfRecord = (record: AgentSessionRecord): Bot | null =>
-    lookup.byHome(record.location.workspaceId)
+    byHome(record.location.workspaceId)
   /** The bot's linked-skills folder brought up to date; rejects when it can't be. */
   const syncLinkedSkills = async (bot: Bot) => {
     const store = deps.store()
@@ -217,7 +217,8 @@ export function botStructuredSessionWiring(deps: {
       )
       return appendBotBoundProjectInstructions(base, bot, deps.store())
     },
-    resolveSessionEnv: (record) => resolveBotSessionEnv(botOfRecord(record), deps.store()),
+    resolveSessionEnv: (record) =>
+      resolveBotSessionEnv(botOfRecord(record), deps.store(), record, deps.resolveOwnerCodexHome),
     // The agent turned its roots down after launch: its next turn gets the list.
     reportSessionLinkedSkills: (sessionId, linkedSkills) => {
       // Later links reach it as a list with paths; an empty folder left it nothing to resend.
@@ -327,6 +328,6 @@ export function botStructuredSessionWiring(deps: {
           : null,
     quietTurnEnd: (sessionId, outcome, usageLimited) =>
       deps.lookAround.lookTurnIsQuiet(sessionId, outcome, usageLimited === true),
-    isBotHome: (workspaceId) => lookup.byHome(workspaceId) !== null
+    isBotHome: (workspaceId) => byHome(workspaceId) !== null
   }
 }
