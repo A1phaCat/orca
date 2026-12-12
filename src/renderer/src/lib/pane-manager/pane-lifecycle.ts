@@ -33,6 +33,7 @@ import {
 } from './terminal-rendering/terminal-ligatures-addon-loader'
 import { attachInlineImages, detachInlineImages } from './terminal-rendering/pane-inline-images'
 import { installTerminalImeCandidateAnchor } from './terminal-input/terminal-ime-candidate-anchor'
+import { installTerminalLinkTooltipPosition } from './terminal-input/terminal-link-tooltip-position'
 import { cancelPendingTerminalViewportPresents } from './terminal-rendering/pane-viewport-present'
 import { releaseReplayGuardsForDisposedTerminal } from '@/components/terminal-pane/snapshots/replay-guard'
 
@@ -58,6 +59,11 @@ export function openTerminal(
   terminal.open(xtermContainer)
   // Pane-level tooltips reach the true corner; terminal.element sits inside xterm padding.
   container.appendChild(linkTooltip)
+  pane.linkTooltipPositionCleanup = installTerminalLinkTooltipPosition(
+    terminal,
+    container,
+    linkTooltip
+  )
 
   // WebGL must load after open(). SearchAddon and SerializeAddon load lazily on first access.
   terminal.loadAddon(fitAddon)
@@ -222,6 +228,8 @@ export function disposePane(
   pane.linkifierMouseLeaveResetDisposable = null
   pane.linkifierWindowBlurResetDisposable?.dispose()
   pane.linkifierWindowBlurResetDisposable = null
+  pane.linkTooltipPositionCleanup?.()
+  pane.linkTooltipPositionCleanup = null
   // Deregister the RTL shaping joiner: terminal.dispose() below does not.
   try {
     pane.arabicShapingJoinerCleanup?.()

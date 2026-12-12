@@ -881,7 +881,7 @@
   );
 }
 
-/* Ghostty-style URL hover: glued to the pane's true bottom-left corner. */
+/* Ghostty-style URL hover starts in the pane's true bottom-left corner. */
 .pane-link-tooltip {
   position: absolute;
   box-sizing: border-box;
@@ -906,4 +906,14 @@
   font-family: inherit;
   color: #a1a1aa;
   background: rgba(24, 24, 27, 0.85);
+}
+
+.pane-link-tooltip.pane-link-tooltip-top {
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: auto;
+  border-radius: 0 0 0 4px;
+  border-style: solid;
+  border-width: 0 0 1px 1px;
 }
